@@ -1,0 +1,44 @@
+# Weryfikacja: lot nad mostem (docs/weryfikacja_most.md).
+# Przygotowanie: scripts/most_odm.py -> scripts/most_qc.py -> scripts/most_labels.py (detect,
+#                prefill, previews; weryfikacja data/most_pixels.csv) -> scripts/most_reference.py
+# Uruchomienie:  python scripts/most_analysis.py          (ten plik + walidacja wzgledem GT)
+#                python scripts/run_experiment.py experiments/most.yaml   (same metryki ogolne)
+name: most
+description: >
+  Polozenie czlowieka stojacego nieruchomo na pomoscie mostu (ok. 4.3 m nad NMT, nad rzeka)
+  wyznaczone z 47 zdjec lotu na 8-36 m, porownane z punktem odniesienia z ortofotomapy HR
+  GUGiK (surowym i skorygowanym o przesuniecie obiektow wysokich) oraz z pomiarem GPS telefonu.
+  Osie: powierzchnia ray castingu (NMT, NMPT, DSM ODM) x punkt piksela (srodek sylwetki /
+  stopy, piksele GT z data/most_pixels.csv) x georeferencja (auto, GPS drona, 7p do NMPT).
+  Dodatkowo detektory (yolo26l COCO "person", MODEL5 "people") w wariancie najlepszym
+  geometrycznie. Rekonstrukcja: odm_most_fixcal (wybor wg QC, scripts/most_qc.py).
+base_config: ../config_most.yaml
+overrides:
+  detect.source: manual
+  point.per_class: {}          # piksel reczny: punkt wprost (srodek lub stopy)
+axes:
+  surface.source: [nmt_local, nmpt_local, odm_dsm]
+  detect.manual_point: [center, feet]
+  georef.mode: [auto, gps_only, similarity_nmpt]
+variants:
+  - name: "nmpt_local | yolo26l stopy | auto"
+    set: {surface.source: nmpt_local, georef.mode: auto, detect.source: model, model: models/yolo26l.pt,
+          detect.classes: [person], detect.imgsz: 1280, detect.tiling.enabled: true,
+          detect.tiling.classes: [person], detect.conf_per_class: {person: 0.25},
+          point.per_class: {person: bbox_bottom_center}, georef.auto_classes: [person]}
+  - name: "nmpt_local | yolo26l srodek | auto"
+    set: {surface.source: nmpt_local, georef.mode: auto, detect.source: model, model: models/yolo26l.pt,
+          detect.classes: [person], detect.imgsz: 1280, detect.tiling.enabled: true,
+          detect.tiling.classes: [person], detect.conf_per_class: {person: 0.25},
+          point.per_class: {person: bbox_center}, georef.auto_classes: [person]}
+  - name: "nmpt_local | MODEL5 stopy | auto"
+    set: {surface.source: nmpt_local, georef.mode: auto, detect.source: model, model: models/MODEL5.pt,
+          detect.classes: [people], detect.imgsz: null, detect.tiling.enabled: false,
+          detect.conf_per_class: {people: 0.25}, point.per_class: {people: bbox_bottom_center},
+          georef.auto_classes: [people]}
+reference: "nmpt_local | feet | auto"
+metrics:
+  static_classes: [people, person]
+  moving_classes: []
+  min_views_static: 2
+  min_views_scan: 3

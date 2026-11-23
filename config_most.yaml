@@ -1,0 +1,94 @@
+# Weryfikacja: lot nad mostem (docs/weryfikacja_most.md, experiments/most.yaml).
+# 48 zdjec, pierwsze (SING0411) ok. 1 m nad punktem startu na pomoscie = miejsce, w ktorym
+# czlowiek stal nieruchomo przez caly lot. Sekcje nieopisane maja wartosci domyslne z
+# geodetect/config.py.
+
+photos_dir: zdjecia_most
+odm_dir: odm_most_fixcal      # wariant wybrany wg QC (scripts/most_qc.py); samokalibracja: odm_most
+model_path: models/yolo26l.pt   # COCO "person": najlepszy detektor w tym locie (output/most/labels)
+output_dir: output
+
+images: null                  # null = wszystkie zarejestrowane zdjecia
+
+dem:
+  source: raster              # NMT referencyjny: arkusz lokalny (zgodny z REST GUGiK co do 0.1 m)
+  raster_path: data/most/nmt/83852_1827174_M-34-87-A-b-1-2.asc
+  gugik_url: https://services.gugik.gov.pl/nmt/
+  cache_path: output/cache/gugik_nmt.json
+
+detect:
+  conf: 0.25
+  conf_per_class:
+    person: 0.5               # prog max F1 (scripts/most_labels.py eval)
+  classes: [person]           # tylko czlowiek; MODEL5 / LudzieiNamioty: klasa people
+  imgsz: 1280
+  tiling:
+    enabled: true
+    classes: [person]
+  display_names:
+    people: człowiek
+    person: człowiek
+  colors:
+    people: "#eb6834"
+    person: "#eb6834"
+  iou: 0.7
+  device: auto
+  half: true
+  max_det: 300
+  batch: 8
+  manual_csv: data/most_pixels.csv      # piksele GT czlowieka (scripts/most_labels.py + weryfikacja)
+  manual_class: person
+  manual_box_px: 6.0
+
+raycast:
+  step_m: 1.0                 # niski lot (8-36 m): krotkie promienie
+  raster_step_factor: 1.0
+  t_min_m: 0.5
+  t_max_m: 300.0
+  bisect_iters: 25
+  chunk: 64
+  rest_chunk: 8
+
+surface:
+  source: nmpt_local
+  nmt_dir: data/most/nmt
+  nmpt_dir: data/most/nmpt
+  odm_dsm: null               # null = <odm_dir>/odm_dem/dsm.tif
+  interpolation: bilinear
+  default_crs: EPSG:2180
+  area_buffer_m: 150.0
+
+point:
+  method: bbox_center
+  per_class:
+    people: bbox_bottom_center
+    person: bbox_bottom_center
+
+size:
+  enabled: true
+  ranges_m:
+    people: [0.3, 2.5]
+    person: [0.3, 2.5]
+
+aggregate:
+  eps_m: 3.0
+  min_samples: 1
+  min_views: 2
+  weights: equal
+
+z_anchor:
+  mode: start_point
+  start:
+    image: SING0411.JPG       # ok. 1 m nad startem na pomoscie: tylko lokalizacja startu i kontrola
+                              # barometru; wykluczone z ODM i z przetwarzania
+    latlon: [49.660481, 19.180328]   # Geoportal, ortofotomapa HR (srednia z 2 klikniec)
+    ground_alt_exif_m: 0.0    # barometr zerowany przy starcie na pomoscie
+    image_height_m: 1.0
+    surface: nmpt             # start na pomoscie: wysokosc startu z NMPT, nie z NMT (dno doliny)
+
+georef:
+  mode: auto
+  auto_classes: [people, person]   # czlowiek stal nieruchomo: miara rozrzutu w regule auto
+
+qc:
+  enabled: true

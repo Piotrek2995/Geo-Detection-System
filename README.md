@@ -227,6 +227,8 @@ lokalizacji startu i kontroli barometru. Jest automatycznie wykluczane z ODM
 Raport zawiera też diagnostykę skali: regresję `h_ODM = k · alt_EXIF + b`. Wartość k ≠ 1 oznacza
 błąd skali rekonstrukcji, przy którym stała różnica nie wystarcza
 (patrz [docs/eksperyment_pilka.md](docs/eksperyment_pilka.md)).
+Gdy start był na obiekcie wyniesionym (np. pomost mostu), `z_anchor.start.surface: nmpt` bierze
+wysokość startu z NMPT zamiast z NMT (weryfikacja: [docs/weryfikacja_most.md](docs/weryfikacja_most.md)).
 
 `dem_alignment` dopasowuje też płaszczyznę `a·E + b·N + c` do różnic i raportuje jej nachylenie
 oraz azymut. Przechył oznacza błąd orientacji modelu ODM; korekta płaszczyzną jest

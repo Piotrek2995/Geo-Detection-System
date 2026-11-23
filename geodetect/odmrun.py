@@ -191,6 +191,21 @@ def run_odm(cmd: list[str], line_cb: Optional[Callable[[str], None]] = None,
     return OdmRunResult(None if cancelled else rc, cancelled, time.perf_counter() - t0, list(cmd), lines)
 
 
+def odm_usable(res: OdmRunResult, odm_dir: Path) -> tuple[bool, str]:
+    """Czy wynik ODM nadaje sie do uzycia: kod 0 albo blad dopiero na etapie raportu (odm_report:
+    np. obraz Dockera z niezgodnym NumPy w hsv_merge.py), gdy wszystkie wyniki sa juz na dysku."""
+    if res.ok:
+        return True, "Rekonstrukcja zakończona."
+    if res.cancelled:
+        return False, "Rekonstrukcja przerwana."
+    outputs = odm_outputs_ok(odm_dir)
+    if all(outputs.values()) and any("odm_report" in line for line in res.log_tail):
+        return True, ("Rekonstrukcja gotowa. ODM zgłosił błąd dopiero przy tworzeniu raportu PDF, "
+                      "który nie jest potrzebny.")
+    missing = ", ".join(k for k, v in outputs.items() if not v) or "brak"
+    return False, f"Rekonstrukcja zakończyła się błędem (kod {res.returncode}), brakuje: {missing}."
+
+
 def odm_outputs_ok(odm_dir: Path) -> dict[str, bool]:
     """Ktore wyniki ODM potrzebne pipeline'owi istnieja."""
     d = Path(odm_dir)

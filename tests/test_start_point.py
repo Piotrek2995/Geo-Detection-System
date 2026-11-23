@@ -87,6 +87,28 @@ class StartPointTest(unittest.TestCase):
         self.assertAlmostEqual(st["baro_check_m"], 0.4)
         self.assertAlmostEqual(zc.offset - st["offset_if_ground_at_image_alt"], 1.4)
 
+    def test_start_on_object_uses_nmpt(self):
+        # start na pomoscie: barometr zerowany na pomoscie (NMPT 290.0), teren pod nim NMT 284.5
+        c = 7.3
+        frame, rec, read = synthetic(self.photos, c, [8.0, 12.0, 20.0, 30.0], [0.0, 0.01, -0.01, 0.0])
+        nmt, nmpt = ConstDem(284.5), ConstDem(290.0)
+        with mock.patch("geodetect.exif.read_gps", side_effect=read):
+            zc = start_point(self.za(surface="nmpt"), rec, nmt, frame, self.photos, ground=nmpt)
+            zg = start_point(self.za(), rec, nmt, frame, self.photos)
+        self.assertAlmostEqual(zc.offset, 290.0 - c, delta=0.02)
+        self.assertAlmostEqual(zc.offset - zg.offset, 5.5, delta=1e-9)     # wysokosc pomostu
+        self.assertEqual(zc.stats["start_surface"], "nmpt")
+        self.assertAlmostEqual(zc.stats["start_object_height_m"], 5.5)
+        self.assertNotIn("start_object_height_m", zg.stats)
+        with self.assertRaises(ValueError):
+            StartConfig(surface="dsm").validate()
+
+    def test_calibrate_z_builds_nmpt_sampler(self):
+        cfg = PipelineConfig.from_dict({"z_anchor": {"mode": "start_point", "start": {"surface": "nmpt"}}})
+        with mock.patch("geodetect.zcal.start_point", return_value="ZC") as sp:
+            self.assertEqual(calibrate_z(cfg, ConstDem(1.0), None, None), "ZC")
+        self.assertEqual(type(sp.call_args.args[5]).__name__, "_NmptAtPoint")
+
     def test_latlon_priority_and_ground_alt(self):
         frame, rec, read = synthetic(self.photos, 2.0, [10, 12, 14], [0, 0, 0])
         dem = ConstDem(100.0, slope_x=0.01)        # 1 cm / m: wplyw XY startu na NMT
@@ -187,6 +209,22 @@ class ManualPointsTest(unittest.TestCase):
             cfg.source = "inne"
             with self.assertRaises(ValueError):
                 make_detector(Path("x.pt"), cfg)
+
+    def test_manual_feet_point(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "pts.csv"
+            p.write_text("image,visible,x1,y1,x2,y2,u,v,u_feet,v_feet\nA.JPG,1,90,150,110,250,100,200,101,249\n"
+                         "B.JPG,1,0,0,2,2,1,1,,\n", encoding="utf-8")
+            pts = read_manual_points(p)
+            self.assertEqual(pts["A.JPG"].feet, (101.0, 249.0))
+            self.assertEqual(pts["A.JPG"].box, (90.0, 150.0, 110.0, 250.0))
+            cfg = PipelineConfig().detect
+            cfg.source, cfg.manual_csv, cfg.manual_class, cfg.manual_point = "manual", p, "people", "feet"
+            (a,) = make_detector(Path("x.pt"), cfg).detect("A.JPG")
+            self.assertEqual(a.center, (101.0, 249.0))
+            self.assertEqual(make_detector(Path("x.pt"), cfg).detect("B.JPG"), [])   # brak stop
+            cfg.manual_point = "center"
+            self.assertEqual(make_detector(Path("x.pt"), cfg).detect("A.JPG")[0].center, (100.0, 200.0))
 
     def test_top_k_per_class(self):
         d = [Detection(0, "a", c, (0, 0, 1, 1)) for c in (0.1, 0.5, 0.3)] + [Detection(1, "b", 0.2, (0, 0, 1, 1))]

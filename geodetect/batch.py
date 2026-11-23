@@ -80,6 +80,10 @@ def choose_georef_variant(cfg: PipelineConfig, objs_std: list[AggregatedObject],
                           qc_std, qc_7p):
     """georef.mode auto, etap 2: qc.GeorefComparison dla wariantow standard i 7p."""
     from .qc import compare_georef, surface_nmad
+    keep = cfg.georef.auto_classes
+    if keep:
+        objs_std = [o for o in objs_std if o.cls_name in keep]
+        objs_7p = [o for o in objs_7p if o.cls_name in keep]
     s_std, n_std = multiview_spread(objs_std, cfg.georef.auto_min_views)
     s_7p, n_7p = multiview_spread(objs_7p, cfg.georef.auto_min_views)
     n = min(n_std, n_7p)

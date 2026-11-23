@@ -184,6 +184,7 @@ georef:
   # mode auto: bez deformacji porownanie obu wariantow na tych samych detekcjach; 7p tylko gdy
   # rozrzut obiektow (>= auto_min_views widokow) spada o > auto_spread_gain i reszty DSM-NMPT nie rosna
   auto_min_views: 3
+  auto_classes: null            # klasy nieruchome do miary rozrzutu (null = wszystkie), np. [namiot]
   auto_spread_gain: 0.20
   auto_resid_tol_m: 0.05
 

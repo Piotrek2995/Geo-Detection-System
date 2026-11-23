@@ -81,13 +81,17 @@ class ClassConfigTest(unittest.TestCase):
         self.assertIsNone(make_detector(DetectConfig(classes=None)).class_ids)
 
     def test_unknown_class_lists_available(self):
-        for cfg in (DetectConfig(classes=["namiot", "czlowiek"]),
-                    DetectConfig(conf_per_class={"auto": 0.5}),
-                    DetectConfig(display_names={"Namiot": "x"}),
+        with self.assertRaises(ValueError) as cm:
+            make_detector(DetectConfig(classes=["namiot", "czlowiek"]))
+        self.assertIn("dostepne klasy: ['namiot', 'people']", str(cm.exception))
+
+    def test_settings_for_absent_classes_ignored_with_warning(self):
+        # ten sam config dla modeli o roznych klasach (people / person): tylko wpis w logu
+        for cfg in (DetectConfig(conf_per_class={"auto": 0.5}), DetectConfig(display_names={"person": "x"}),
                     DetectConfig(colors={"rower": "#000000"})):
-            with self.assertRaises(ValueError) as cm:
+            with self.assertLogs("geodetect.detect", "WARNING") as cm:
                 make_detector(cfg)
-            self.assertIn("dostepne klasy: ['namiot', 'people']", str(cm.exception))
+            self.assertIn("dostepne klasy: ['namiot', 'people']", cm.output[0])
 
     def test_imgsz_from_training_and_override(self):
         self.assertEqual(make_detector().imgsz, 1024)

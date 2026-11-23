@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from app import state as S
+from geodetect.odmrun import OdmRunResult
 from geodetect.config import PipelineConfig
 from geodetect.coverage import FolderCoverage, RestStatus
 from geodetect.photos import PhotoInfo
@@ -277,14 +278,14 @@ class JobTest(unittest.TestCase):
             def runner(cmd, line_cb, cancel):
                 got["cmd"] = cmd
                 line_cb("[INFO] Running openmvs stage")
-                return SimpleNamespace(returncode=0, cancelled=False)
+                return OdmRunResult(0, False, 1.0, cmd)
             j = S.start_odm_job(c, runner=runner)
             wait(j)
             self.assertEqual(j.status, "done", j.error)
             self.assertEqual(j.progress, 1.0)
             self.assertTrue((c.odm_dir / "images" / "A.JPG").exists())
             self.assertEqual(got["cmd"][0], "docker")
-            j = S.start_odm_job(c, runner=lambda cmd, line_cb, cancel: SimpleNamespace(returncode=1, cancelled=False))
+            j = S.start_odm_job(c, runner=lambda cmd, line_cb, cancel: OdmRunResult(1, False, 1.0, cmd))
             wait(j)
             self.assertEqual(j.status, "error")
             self.assertIn("kod 1", j.error)

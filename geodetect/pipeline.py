@@ -21,7 +21,7 @@ from .odm import CameraEO, CameraIO, OdmReconstruction
 from .points import PointChoice, choose_point
 from .raycast import RayHit, median_hit, pixel_to_ray, raycast
 from .segment import Segmenter, clean_mask, mask_from_polygons
-from .surface import Surface, area_bounds_2180, as_surface, build_surface
+from .surface import VERTICAL_ODM, Surface, area_bounds_2180, as_surface, build_surface
 from .zcal import ZCalibration, calibrate_z
 
 log = logging.getLogger(__name__)
@@ -129,15 +129,17 @@ def build_context(config: PipelineConfig, detector: Optional[Detector] = None,
         detector = _MemoDetector(detector)
     ctx = _context(g, dem, detector, surface)
     if g.alternative is not None:
-        same = surface is not None or ctx.config.surface.source != "odm_dsm"
-        ctx.alternative = _context(g.alternative, dem, detector, ctx.surface if same else None)
+        ctx.alternative = _context(g.alternative, dem, detector, ctx.surface)
     return ctx
 
 
 def _context(g: "Georeference", dem: DemSampler, detector, surface: Optional[Surface]) -> PipelineContext:
     rec, base_frame, z_cal, alignment = g.reconstruction, g.base_frame, g.z_calibration, g.alignment
     config = g.config            # "auto" -> faktycznie uzyty tryb (raport, eksport)
-    if alignment is not None and config.surface.source == "odm_dsm" and surface is None:
+    if alignment is not None and config.surface.source == "odm_dsm" and (
+            surface is None or surface.vertical == VERTICAL_ODM):
+        # DSM ODM podany z zewnatrz (eksperyment, wariant auto) jest w ukladzie gps_only —
+        # po wyrownaniu 7p potrzebny DSM przeliczony ta sama transformacja
         surface = alignment.dsm_surface()
     if surface is None:
         cams = np.array([base_frame.enu_to_puwg92(*rec.camera(n)[1].C_enu)[:2]
@@ -147,7 +149,7 @@ def _context(g: "Georeference", dem: DemSampler, detector, surface: Optional[Sur
              surface.vertical, config.raycast.step_for(surface.resolution_m))
     names = getattr(detector, "names", None)
     if names:   # nazwy klas z konfiguracji musza istniec w modelu
-        validate_class_names(config.point.per_class, names.values(), "point.per_class")
+        validate_class_names(config.point.per_class, names.values(), "point.per_class", strict=False)
     ctx = PipelineContext(config, dem, rec, base_frame.with_z_offset(z_cal.offset, z_cal.tilt),
                           z_cal, detector, surface)
     ctx.alignment = alignment

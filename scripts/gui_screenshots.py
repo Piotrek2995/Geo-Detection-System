@@ -3,7 +3,7 @@
 Wymaga uruchomionego GUI:  streamlit run app/main.py --server.port 8599
     python scripts/gui_screenshots.py [--url http://localhost:8599] [--out docs/gui] [--pages projekt,detekcja]
 
-Zrzuty robione na biezacym projekcie GUI (dla dokumentacji: lot z namiotami, config.yaml).
+Zrzuty robione na biezacym projekcie GUI (dla dokumentacji: lot nad mostem, config_most.yaml).
 """
 
 from __future__ import annotations
@@ -58,7 +58,10 @@ def action(page, kind: str | None) -> None:
         btn = page.get_by_role("button", name="Sprawdź jakość rekonstrukcji")
         if btn.count() and btn.first.is_enabled():
             btn.first.click()        # kontrola + ewentualne wyrownanie: do ~1 min
-            page.get_by_text("Szczegóły", exact=True).first.wait_for(timeout=300_000)
+            for _ in range(120):     # wynik pojawia sie pod przyciskiem (tekst glownej czesci strony)
+                page.wait_for_timeout(2500)
+                if "Szczegóły" in page.inner_text("[data-testid='stMain']"):
+                    break
             wait_idle(page, 60)
     elif kind == "select_object":
         cells = page.locator("[data-testid='stDataFrame'] canvas")

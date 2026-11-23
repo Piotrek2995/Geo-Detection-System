@@ -636,8 +636,12 @@ def start_odm_job(cfg: PipelineConfig, fixed_cameras_from: Optional[Path] = None
                     job.progress = max(job.progress, frac)
                     job.message = s.strip()[-90:]
         res = runner(cmd, line_cb=line, cancel=lambda: job.cancelled)
-        if not res.cancelled and res.returncode != 0:
-            raise RuntimeError(f"Rekonstrukcja zakończyła się błędem (kod {res.returncode}), szczegóły w logu.")
+        if not res.cancelled:
+            usable, msg = odmrun.odm_usable(res, cfg.odm_dir)
+            if not usable:
+                raise RuntimeError(msg + " Szczegóły w logu.")
+            job.logs.append(msg)
+            job.message = msg
         job.progress = 1.0
         return res
     return Job("odm", work).start()

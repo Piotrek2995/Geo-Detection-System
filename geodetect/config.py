@@ -75,6 +75,7 @@ class DetectConfig:
     detections_csv: Optional[Path] = None
     manual_class: str = "manual"
     manual_box_px: float = 6.0
+    manual_point: str = "center"        # source=manual: punkt z CSV — center (u, v) | feet (u_feet, v_feet)
     # Modele otwartego slownika (YOLOE, YOLO-World): klasy z promptu zamiast model.names.
     # prompt_text: nazwy/opisy szukanych obiektow (np. ["soccer ball"]) — staja sie klasami.
     # visual_prompt_*: prompt wizualny YOLOE — boxy obiektu na jednym zdjeciu wzorcowym
@@ -237,11 +238,23 @@ class StartConfig:
     ground_alt_exif_m: wysokosc EXIF odpowiadajaca gruntowi w punkcie startu (0 = barometr
             zerowany na ziemi).
     image_height_m: deklarowana wysokosc zdjecia startowego nad gruntem (np. 1.0); roznica
-            wzgledem jego wysokosci EXIF jest orientacyjna precyzja barometru (raport)."""
+            wzgledem jego wysokosci EXIF jest orientacyjna precyzja barometru (raport).
+    surface: powierzchnia, na ktorej stal dron przy starcie (wysokosc npm punktu startu):
+            nmt  — grunt (NMT referencyjny z sekcji `dem`), typowy start z ziemi;
+            nmpt — NMPT z arkuszy surface.nmpt_dir: start na obiekcie (most, pomost, dach),
+                   gdzie barometr zeruje sie na wysokosci obiektu, a NMT to teren pod nim."""
     image: Optional[str] = None
     latlon: Optional[list[float]] = None
     ground_alt_exif_m: float = 0.0
     image_height_m: Optional[float] = None
+    surface: str = "nmt"
+
+    def validate(self) -> None:
+        if self.surface not in START_SURFACES:
+            raise ValueError(f"Nieznane z_anchor.start.surface={self.surface!r} (dozwolone: {START_SURFACES})")
+
+
+START_SURFACES = ("nmt", "nmpt")
 
 
 @dataclass
@@ -315,6 +328,8 @@ class GeorefConfig:
     # wariantach na tych samych detekcjach; 7p tylko gdy zmniejsza rozrzut wielowidokowy obiektow
     # potwierdzonych (>= auto_min_views) o > auto_spread_gain i nie pogarsza NMAD reszt DSM - NMPT
     auto_min_views: int = 3
+    auto_classes: Optional[list] = None  # klasy obiektow nieruchomych do miary rozrzutu (None = wszystkie);
+                                         # obiekty ruchome zawyzaja rozrzut w obu wariantach
     auto_spread_gain: float = 0.20
     auto_resid_tol_m: float = 0.05      # tolerancja "nie pogarsza reszt"
 

@@ -136,6 +136,25 @@ class OdmRunTest(unittest.TestCase):
             self.assertTrue(ok["rekonstrukcja"] and ok["reference_lla"])
             self.assertFalse(ok["DSM"])
 
+    def test_usable_when_only_report_stage_failed(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for rel in ("opensfm/reconstruction.topocentric.json", "opensfm/reference_lla.json", "odm_dem/dsm.tif",
+                        "odm_dem/dtm.tif", "odm_orthophoto/odm_orthophoto.tif"):
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                (d / rel).write_text("x")
+            tail = ['File "/code/stages/odm_report.py", line 214, in process', "Child returned 1"]
+            res = odmrun.OdmRunResult(1, False, 1.0, ["x"], tail)
+            ok, msg = odmrun.odm_usable(res, d)
+            self.assertTrue(ok)
+            self.assertIn("raportu", msg)
+            (d / "odm_dem" / "dsm.tif").unlink()                     # brak wyniku -> blad
+            ok, msg = odmrun.odm_usable(res, d)
+            self.assertFalse(ok)
+            self.assertIn("DSM", msg)
+            other = odmrun.OdmRunResult(1, False, 1.0, ["x"], ["opensfm failed"])
+            self.assertFalse(odmrun.odm_usable(other, d)[0])
+
 
 class CoverageTest(unittest.TestCase):
     def test_check_folder(self):
@@ -270,6 +289,18 @@ class RunsTest(unittest.TestCase):
         self.assertIn("Esri World Imagery", html)
 
 
+class SheetCodeTest(unittest.TestCase):
+    def test_known_sheet(self):
+        # arkusz pobrany z geoportalu dla obszaru 53.8238 N, 21.4353 E
+        self.assertEqual(coverage.sheet_5000(53.823837, 21.435315), "N-34-79-D-b-1-2")
+
+    def test_sheet_corners_and_bounds(self):
+        self.assertEqual(coverage.sheet_5000(55.99999, 18.00001), "N-34-1-A-a-1-1")     # NW rog N-34 (52-56 N)
+        self.assertEqual(coverage.sheet_5000(52.00001, 23.99999), "N-34-144-D-d-4-4")   # SE rog
+        one = coverage.sheets_for_bounds((660290, 664840, 660310, 664860))
+        self.assertEqual(len(one), 1)
+
+
 class QcGuiTest(unittest.TestCase):
     def _rep(self, *checks, aligned=False):
         return summarize(list(checks), aligned)
@@ -392,6 +423,13 @@ class GeorefCompareTest(unittest.TestCase):
         c = choose_georef_variant(cfg, o(3.0), o(0.9), qc(2.0), qc(0.5))
         self.assertEqual(c.mode, "similarity_nmpt")
         self.assertAlmostEqual(c.nmad_7p, 0.5)
+        # obiekt ruchomy poza auto_classes nie wplywa na wybor
+        obj = lambda cls, rms: SimpleNamespace(cls_name=cls, confirmed=True, n_views=10, rms_m=rms)  # noqa: E731
+        cfg.georef.auto_classes = ["namiot"]
+        c = choose_georef_variant(cfg, [obj("namiot", 0.4), obj("people", 5.0)],
+                                  [obj("namiot", 1.0), obj("people", 1.0)], qc(1.2), qc(0.45))
+        self.assertEqual((c.mode, c.n_objects), ("gps_only", 1))
+        self.assertAlmostEqual(c.spread_std, 0.4)
 
 
 class ConfigDetectGuiTest(unittest.TestCase):
@@ -482,6 +520,26 @@ class GeorefAutoTest(unittest.TestCase):
         self.assertEqual(g.mode, "gps_only")
         self.assertIsNone(g.alternative)
         self.assertIn("nie powiodło", g.decision)
+
+    def test_context_uses_aligned_dsm_for_odm_surface(self):
+        """7p + DSM ODM: DSM podany z zewnatrz (uklad gps_only) zastapiony DSM po wyrownaniu."""
+        from unittest import mock
+
+        from geodetect import pipeline
+        from geodetect.surface import VERTICAL_NPM, VERTICAL_ODM
+        from geodetect.zcal import ZCalibration
+        cfg = PipelineConfig.from_dict({"surface": {"source": "odm_dsm"}})
+        aligned_dsm = SimpleNamespace(name="odm_dsm", vertical=VERTICAL_NPM, resolution_m=1.0)
+        aln = SimpleNamespace(dsm_surface=lambda: aligned_dsm)
+        frame = SimpleNamespace(with_z_offset=lambda *a: "FRAME")
+        g = SimpleNamespace(reconstruction=None, base_frame=frame, z_calibration=ZCalibration(0.0, "fixed"),
+                            alignment=aln, config=cfg, qc=None, decision="")
+        odm_dsm = SimpleNamespace(name="odm_dsm", vertical=VERTICAL_ODM, resolution_m=1.0)
+        with mock.patch.object(pipeline, "PipelineContext", lambda *a: SimpleNamespace(surface=a[6])):
+            self.assertIs(pipeline._context(g, None, SimpleNamespace(), odm_dsm).surface, aligned_dsm)
+            self.assertIs(pipeline._context(g, None, SimpleNamespace(), None).surface, aligned_dsm)
+            g.alignment = None
+            self.assertIs(pipeline._context(g, None, SimpleNamespace(), odm_dsm).surface, odm_dsm)
 
 if __name__ == "__main__":
     unittest.main()

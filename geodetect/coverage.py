@@ -121,3 +121,38 @@ def odm_dsm_status(cfg: PipelineConfig) -> FolderCoverage:
     return FolderCoverage("DSM ODM", Path(p), ok, [Path(p).name] if ok else [],
                           message="DSM z rekonstrukcji ODM dostępny" if ok else
                           "brak dsm.tif, uruchom ODM z opcją --dsm")
+
+
+# ───────────── godla arkuszy 1:5000 (uklad 1992) ─────────────
+
+def sheet_5000(lat: float, lon: float) -> str:
+    """Godlo arkusza 1:5000 ukladu 1992 (podzial geograficzny MMS/IMW, np. N-34-79-D-b-1-2):
+    1:1 000 000 (4 x 6 deg) -> 1:100 000 (12 x 12, 20' x 30') -> 1:50 000 (A-D) -> 1:25 000 (a-d)
+    -> 1:10 000 (1-4) -> 1:5000 (1-4); numeracja wierszami od polnocnego zachodu."""
+    row = int(lat // 4)
+    letter = "ABCDEFGHIJKLMNOPQRSTUV"[row]
+    zone = int((lon + 180) // 6) + 1
+    lat_top, lon_left = (row + 1) * 4.0, (zone - 31) * 6.0
+    dy, dx = (lat_top - lat) * 60.0, (lon - lon_left) * 60.0        # minuty od NW rogu arkusza
+    r, c = int(dy // 20), int(dx // 30)
+    parts = [letter, str(zone), str(r * 12 + c + 1)]
+    dy, dx = dy - r * 20, dx - c * 30
+    h, w = 20.0, 30.0
+    for labels in ("ABCD", "abcd", "1234", "1234"):
+        h, w = h / 2, w / 2
+        i, j = int(dy >= h), int(dx >= w)
+        parts.append(labels[2 * i + j])
+        dy, dx = dy - i * h, dx - j * w
+    return "-".join(parts)
+
+
+def sheets_for_bounds(bounds_2180, step_m: float = 25.0) -> list[str]:
+    """Godla 1:5000 pokrywajace prostokat EPSG:2180 (probkowanie co step_m, z krawedziami)."""
+    from pyproj import Transformer
+    t = Transformer.from_crs("EPSG:2180", "EPSG:4326", always_xy=True)
+    xmin, ymin, xmax, ymax = bounds_2180
+    xs = np.append(np.arange(xmin, xmax, step_m), xmax)
+    ys = np.append(np.arange(ymin, ymax, step_m), ymax)
+    X, Y = np.meshgrid(xs, ys)
+    lon, lat = t.transform(X.ravel(), Y.ravel())
+    return sorted({sheet_5000(a, o) for a, o in zip(lat, lon)})

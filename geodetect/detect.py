@@ -131,11 +131,16 @@ def list_models(folder: Path | str) -> list[ModelInfo]:
     return out
 
 
-def validate_class_names(names: Iterable[str], available: Iterable[str], what: str) -> None:
+def validate_class_names(names: Iterable[str], available: Iterable[str], what: str, strict: bool = True) -> None:
+    """strict=False: ustawienia pomocnicze (progi, nazwy, kolory, punkty) dla klas spoza modelu sa
+    ignorowane z ostrzezeniem w logu — ten sam config moze obslugiwac modele o roznych klasach."""
     available = list(available)
     missing = [n for n in names if n not in available]
     if missing:
-        raise ValueError(f"{what}: klas {missing} nie ma w modelu (dostepne klasy: {available})")
+        msg = f"{what}: klas {missing} nie ma w modelu (dostepne klasy: {available})"
+        if strict:
+            raise ValueError(msg)
+        log.warning("%s — ustawienie pominiete", msg)
 
 
 def top_k_per_class(dets: list[Detection], k: Optional[int]) -> list[Detection]:
@@ -166,10 +171,9 @@ class Detector:
         self.task = self.model.task
         c = self.cfg
         validate_class_names(c.class_list() or [], self.names.values(), "detect.classes")
-        validate_class_names(c.conf_per_class, self.names.values(), "detect.conf_per_class")
-        validate_class_names(c.display_names, self.names.values(), "detect.display_names")
-        validate_class_names(c.colors, self.names.values(), "detect.colors")
-        validate_class_names(c.tiling.classes or [], self.names.values(), "detect.tiling.classes")
+        for names, what in ((c.conf_per_class, "detect.conf_per_class"), (c.display_names, "detect.display_names"),
+                            (c.colors, "detect.colors"), (c.tiling.classes or [], "detect.tiling.classes")):
+            validate_class_names(names, self.names.values(), what, strict=False)
         by_name = {v: k for k, v in self.names.items()}
         self.class_ids: Optional[list[int]] = (
             None if c.class_list() is None else [by_name[n] for n in c.class_list()])
@@ -305,10 +309,11 @@ class ManualPoint:
     visible: bool
     conf: Optional[float] = None
     box: Optional[tuple[float, float, float, float]] = None   # x1,y1,x2,y2 (CSV detekcji)
+    feet: Optional[tuple[float, float]] = None                # u_feet,v_feet (punkt podstawy)
 
 
 def read_manual_points(path: Path) -> dict[str, ManualPoint]:
-    """CSV image,u,v,visible[,conf][,x1,y1,x2,y2]. Puste u/v albo visible=0 -> brak punktu."""
+    """CSV image,u,v,visible[,conf][,x1,y1,x2,y2][,u_feet,v_feet]. Puste u/v albo visible=0 -> brak punktu."""
     import csv
 
     def num(row, k):
@@ -324,8 +329,10 @@ def read_manual_points(path: Path) -> dict[str, ManualPoint]:
             u, v = num(row, "u"), num(row, "v")
             vis = (row.get("visible") or "").strip().lower() in ("1", "true", "tak", "yes", "t")
             box = tuple(num(row, k) for k in ("x1", "y1", "x2", "y2"))
+            feet = (num(row, "u_feet"), num(row, "v_feet"))
             out[name] = ManualPoint(name, u, v, vis and u is not None and v is not None,
-                                    num(row, "conf"), box if None not in box else None)
+                                    num(row, "conf"), box if None not in box else None,
+                                    feet if None not in feet else None)
     return out
 
 
@@ -356,7 +363,12 @@ class ManualDetector:
         if p is None or not p.visible:
             return []
         h = self.cfg.manual_box_px / 2
-        box = p.box if self.source == "csv" and p.box else (p.u - h, p.v - h, p.u + h, p.v + h)
+        u, v = (p.u, p.v)
+        if self.source == "manual" and self.cfg.manual_point == "feet":
+            if p.feet is None:
+                return []
+            u, v = p.feet
+        box = p.box if self.source == "csv" and p.box else (u - h, v - h, u + h, v + h)
         conf = p.conf if self.source == "csv" and p.conf is not None else 1.0
         return [Detection(0, self.cfg.manual_class, conf, box, source=self.source)]
 

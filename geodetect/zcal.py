@@ -199,7 +199,7 @@ def exif_to_odm_heights(rec: OdmReconstruction, frame: EnuFrame, photos_dir: Pat
 
 
 def start_point(za: ZAnchorConfig, rec: OdmReconstruction, dem: DemSampler, frame: EnuFrame,
-                photos_dir: Path) -> ZCalibration:
+                photos_dir: Path, ground: Optional[DemSampler] = None) -> ZCalibration:
     """z_offset = NMT(start_xy) - z_grunt_ODM,  z_grunt_ODM = ground_alt_exif_m + mediana(h_ODM - alt_EXIF).
 
     Zalozenia:
@@ -213,7 +213,10 @@ def start_point(za: ZAnchorConfig, rec: OdmReconstruction, dem: DemSampler, fram
     - grunt w punkcie startu w ukladzie ODM: ground_alt_exif_m + c, w npm: NMT(start_xy).
     Zdjecie startowe (start.image) nie bierze udzialu w rekonstrukcji; jego wysokosc EXIF to
     wysokosc tej klatki nad gruntem i sluzy tylko do kontroli barometru (vs image_height_m).
-    Konwencja jak w pozostalych trybach: H [m npm] = h_ODM + z_offset."""
+    Konwencja jak w pozostalych trybach: H [m npm] = h_ODM + z_offset.
+    ground — powierzchnia startu (z_anchor.start.surface: nmpt -> NMPT, start na obiekcie);
+    None = `dem` (NMT). Wtedy w stats obie wysokosci i ich roznica (wysokosc obiektu startu)."""
+    za.start.validate()
     st = resolve_start(za, photos_dir, frame)
     pairs = exif_to_odm_heights(rec, frame, photos_dir, {za.start.image} if za.start.image else set())
     if len(pairs) < 3:
@@ -222,16 +225,19 @@ def start_point(za: ZAnchorConfig, rec: OdmReconstruction, dem: DemSampler, fram
     med = float(np.median(d))
     mad = float(np.median(np.abs(d - med)))
     z_ground = za.start.ground_alt_exif_m + med
-    nmt = dem.sample(st.x_2180, st.y_2180)
+    src = ground if ground is not None else dem
+    nmt = src.sample(st.x_2180, st.y_2180)
     if nmt is None:
-        raise ValueError(f"DEM nie zwrocil wysokosci w punkcie startu "
+        raise ValueError(f"{za.start.surface.upper()} nie zwrocil wysokosci w punkcie startu "
                          f"(x={st.x_2180:.1f}, y={st.y_2180:.1f} EPSG:2180)")
     offset = nmt - z_ground
     stats = {"start_xy_source": st.xy_source, "start_x_2180": st.x_2180, "start_y_2180": st.y_2180,
              "ground_alt_exif_m": za.start.ground_alt_exif_m,
              "median_hodm_minus_exif": med, "mad_hodm_minus_exif": mad,
              "min_hodm_minus_exif": float(d.min()), "max_hodm_minus_exif": float(d.max()),
-             "n_cameras": len(pairs), "z_ground_odm": z_ground, "nmt_start": nmt,
+             "n_cameras": len(pairs), "z_ground_odm": z_ground,
+             "nmt_start": nmt,                  # wysokosc npm startu z powierzchni start.surface
+             "start_surface": za.start.surface,
              "per_camera": {k: {"alt_exif": a, "h_odm": h, "diff": h - a} for k, (a, h) in pairs.items()}}
     # diagnostyka skali: h_ODM = k * alt_EXIF + b. Przy poprawnej skali rekonstrukcji k ~ 1 i stala
     # roznica (mediana) jest wlasciwym modelem; k != 1 oznacza blad skali ODM (georeferencja tylko
@@ -244,6 +250,10 @@ def start_point(za: ZAnchorConfig, rec: OdmReconstruction, dem: DemSampler, fram
         stats.update({"scale_k": float(k), "scale_b": float(b),
                       "scale_r": float(np.corrcoef(alts, hs)[0, 1]),
                       "z_ground_odm_linear": z_lin, "offset_linear": nmt - z_lin})
+    if ground is not None:
+        h_nmt = dem.sample(st.x_2180, st.y_2180)
+        stats["dem_start"] = h_nmt
+        stats["start_object_height_m"] = None if h_nmt is None else nmt - h_nmt
     if st.image_alt_exif is not None:
         stats["start_image_alt_exif"] = st.image_alt_exif
         # porownanie: gdyby odczyt zdjecia startowego byl wysokoscia gruntu
@@ -258,7 +268,7 @@ def start_point(za: ZAnchorConfig, rec: OdmReconstruction, dem: DemSampler, fram
                                                            st.exif_xy_2180[1] - st.y_2180),
                       "nmt_start_exif_xy": nmt_exif,
                       "nmt_exif_minus_used": (nmt_exif - nmt) if nmt_exif is not None else None})
-    log.info("Z (start_point): start %s (%.2f, %.2f), NMT=%.2f - z_grunt_ODM=%.2f "
+    log.info("Z (start_point): start %s (%.2f, %.2f), " + za.start.surface.upper() + "=%.2f - z_grunt_ODM=%.2f "
              "(EXIF gruntu %.2f + mediana %.3f, MAD %.3f, n=%d) -> z_offset=%.2f m",
              st.xy_source, st.x_2180, st.y_2180, nmt, z_ground, za.start.ground_alt_exif_m,
              med, mad, len(pairs), offset)
@@ -412,6 +422,26 @@ def dem_alignment(za: ZAnchorConfig, dtm_path: Path, dsm_path: Path, dem: DemSam
 
 # ───────────── dispatcher ─────────────
 
+class _NmptAtPoint:
+    """sample(x, y) z arkuszy NMPT (surface.nmpt_dir), mozaika 100 x 100 m wokol punktu."""
+
+    def __init__(self, config: PipelineConfig):
+        self.config = config
+
+    def sample(self, x: float, y: float) -> Optional[float]:
+        import copy
+
+        from .surface import build_surface
+        cfg = copy.deepcopy(self.config)
+        cfg.surface.source = "nmpt_local"
+        if cfg.surface.nmpt_dir is None:
+            raise ValueError("z_anchor.start.surface=nmpt wymaga surface.nmpt_dir (arkusze NMPT)")
+        return build_surface(cfg, (x - 50, y - 50, x + 50, y + 50)).sample(x, y)
+
+
+def start_surface_sampler(config: PipelineConfig) -> DemSampler:
+    return _NmptAtPoint(config)
+
 def calibrate_z(config: PipelineConfig, dem: DemSampler, rec: OdmReconstruction,
                 frame: EnuFrame) -> ZCalibration:
     """Liczy z_offset wg config.z_anchor.mode. `frame` — EnuFrame bez offsetu."""
@@ -423,7 +453,8 @@ def calibrate_z(config: PipelineConfig, dem: DemSampler, rec: OdmReconstruction,
     if za.mode == "dem_alignment":
         return dem_alignment(za, config.odm_dtm_path, config.odm_dsm_path, dem, rec, frame)
     if za.mode == "start_point":
-        return start_point(za, rec, dem, frame, config.photos_dir)
+        return start_point(za, rec, dem, frame, config.photos_dir,
+                           start_surface_sampler(config) if za.start.surface == "nmpt" else None)
     if za.mode == "fixed":
         if za.offset_m is None:
             raise ValueError("z_anchor.mode=fixed wymaga z_anchor.offset_m")
