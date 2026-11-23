@@ -74,8 +74,10 @@ odniesieniem pozostaje GT surowy, a skorygowany i telefon podano jako warianty.
 
 ## Detekcja
 
-Piksele GT (stopy i środek sylwetki na każdym z 47 zdjęć) uzupełniono wstępnie z konsensusu
-trzech detektorów (`scripts/most_labels.py`) i sprawdzono wizualnie na podglądach.
+Piksele GT (ramka, środek sylwetki i stopy na każdym z 47 zdjęć) uzupełniono wstępnie z
+konsensusu trzech detektorów (`scripts/most_labels.py`), a następnie każde zdjęcie sprawdzono
+ręcznie w narzędziu `scripts/most_click.py`. Wszystkie 47 ramek zatwierdzono bez poprawek;
+człowiek jest widoczny na każdym zdjęciu.
 
 | model (klasa) | próg | P | R | F1 |
 |---|---|---|---|---|
@@ -83,10 +85,10 @@ trzech detektorów (`scripts/most_labels.py`) i sprawdzono wizualnie na podgląd
 | MODEL5 (people) | 0,50 | 0,73 | 0,74 | 0,74 |
 | LudzieiNamioty (people) | 0,50 | 0,80 | 0,70 | 0,75 |
 
-Wynik yolo26l jest zawyżony, bo ramki wstępne pochodzą głównie z tego modelu. Pełna ocena
-wymaga ręcznej weryfikacji `data/most_pixels.csv`: kolumna `source` z wartością „recznie…”, a
-potem `scripts/most_labels.py eval`. Modele z klasą people mylą z człowiekiem białą torbę na
-pomoście i fragmenty barierki na niskich zdjęciach.
+Ramki GT pochodzą w większości z yolo26l, więc jego dopasowanie IoU jest z założenia dobre.
+Detekcję uznawano jednak za trafioną także wtedy, gdy jej środek leży w ramce GT, dlatego wpływ
+kształtu ramek na P/R pozostałych modeli jest niewielki. Modele z klasą people mylą z
+człowiekiem białą torbę na pomoście i fragmenty barierki na niskich zdjęciach.
 
 ## Wyniki
 
@@ -183,7 +185,6 @@ Tak.
   zalesiona dolina. Dochodzi lustro wody, którego nie odtwarza ani DSM, ani NMPT. Mimo tej
   oceny wynik bezwzględny jest dobry, czyli dla takich scen kryterium powierzchniowe QC jest
   zbyt pesymistyczne.
-- P/R detektorów jest wstępne do czasu ręcznej weryfikacji pikseli GT.
 
 Pliki wynikowe (lokalne, poza repozytorium): `output/most/{qc,reference,labels,analysis}/`.
 Rysunki referencyjne: `docs/weryfikacja_most/`.
