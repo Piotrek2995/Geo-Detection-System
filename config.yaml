@@ -206,3 +206,7 @@ qc:
   core_radius_m: 30.0           # tylko DSM <= tyle od kamer (krance DSM ODM ekstrapolowane)
   rotation_warn_deg: 2.0        # sqrt(2) * sigma_GPS / rozpietosc kamer
   rotation_bad_deg: 5.0
+  stable_only: true             # ksztalt tylko na budynkach/drogach BDOT10k i gruncie ODM, bez wod
+  stable_min_points: 200        # mniej punktow stabilnych -> "brak danych" (nie ZLY)
+  bdot10k_dir: data/bdot10k     # paczki GPKG powiatow; brak -> pobranie z GUGiK (bdot10k_download)
+  bdot10k_download: true

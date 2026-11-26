@@ -296,11 +296,27 @@ trafia do podsumowania batcha, raportu przebiegu i `summary.md` eksperymentów:
 |---|---|---|
 | skala pionowa | nachylenie k regresji h_ODM kamer vs wysokość barometryczna EXIF | \|k − 1\| > 0,10 / 0,20 (i > 2σ / 3σ nachylenia) |
 | ogniskowa | f ODM vs `qc.camera_focal` (albo EXIF f35 — wtedy najwyżej ostrzeżenie) | 10 % / 25 % |
-| zgodność kształtu z NMPT (`surface`) | NMAD(DSM ODM − NMPT) po usunięciu płaszczyzny | 0,75 / 1,5 m |
-| pochylenie modelu (`tilt`) | nachylenie płaszczyzny reszt DSM ODM − NMPT | 2° / 6° |
+| zgodność kształtu z NMPT (`surface`) | NMAD(DSM ODM − NMPT) po usunięciu płaszczyzny, tylko powierzchnie stabilne | 0,75 / 1,5 m |
+| pochylenie modelu (`tilt`) | nachylenie płaszczyzny reszt DSM ODM − NMPT (> 2° informacja) | 8° / 15° (> 8° = deformacja, tryb auto → 7p) |
 | baza kamer | √2·σ_GPS / rozpiętość kamer (oczekiwany błąd orientacji) | 2° / 5° (przy 7p najwyżej ostrzeżenie) |
 
-Wyniki (lot „namiot” / „piłka” stara / „piłka” fixcal):
+**Powierzchnie stabilne** (`qc.stable_only`, `geodetect/stable.py`). NMPT jest z innej pory roku niż
+lot, a nad wodą lidar nie ma odbić, więc kształt ocenia się tylko na:
+- budynkach EGiB (BDOT10k `BUBD_A`, obecnych w NMPT) i jezdniach (`SKJZ_L`, `PTKM_A`, bez koron drzew w NMPT): DSM − NMPT;
+- gruncie z klasyfikacji ODM (DSM − DTM ODM ≤ 0,2 m): DSM − NMT.
+
+Wody (`PTWP_A` z buforem 3 m, a bez BDOT10k płaskie obszary NMT) są wykluczone. Paczka GPKG powiatu
+BDOT10k pobiera się raz, bez autoryzacji, do `qc.bdot10k_dir` (`data/bdot10k`). Przy mniej niż
+`qc.stable_min_points` punktach wynik to „brak danych”, a nie „zły”.
+
+| lot, tryb | kształt, wszystkie punkty | kształt, powierzchnie stabilne |
+|---|---|---|
+| most, gps_only | ZŁY (5,37 m) | OSTRZEŻENIE (0,89 m; grunt 2384, drogi 38) |
+| most, 7p | ZŁY (3,98 m) | OK (0,60 m) |
+| namiot, gps_only + dem_alignment | OK (0,32 m) | OK (0,20 m; grunt 3826) |
+| namiot, 7p | OK (0,29 m) | OK (0,21 m) |
+
+Wyniki sprzed zmiany kryterium (lot „namiot” / „piłka” stara / „piłka” fixcal):
 
 | tryb | namiot | piłka, stara | piłka, fixcal |
 |---|---|---|---|
@@ -312,7 +328,8 @@ Zalecenia QC:
 - „rozważ 7p”: przy niezgodności z NMPT, pochyleniu lub słabej bazie (nie, gdy 7p już działa);
 - „GCP / większa baza”: przy bardzo słabej bazie.
 
-Domyślnie pozostaje `gps_only` + `dem_alignment`, a 7p jest opcją zalecaną przez QC.
+W GUI domyślny jest tryb `auto`: przy deformacji (skala pionowa poza 0,85–1,15 albo pochylenie > 8°)
+wybiera 7p, w przeciwnym razie porównuje rozrzut obiektów statycznych w obu wariantach.
 
 Rekonstrukcja z ustaloną kalibracją kamery (z lotu o dobrej geometrii):
 
@@ -326,6 +343,13 @@ python scripts/run_experiment.py experiments/pilka_kalibracja.yaml
 
 Uwaga: dla Potensic Atom LT EXIF (f35 = 13 mm → f/W 0,345) nie odpowiada geometrii obrazu
 2560 × 1440. Szczegóły w [docs/eksperyment_pilka.md](docs/eksperyment_pilka.md), §5.7.
+
+### Weryfikacja na niezależnym locie: most
+
+Człowiek na pomoście mostu, 47 zdjęć: [docs/weryfikacja_most.md](docs/weryfikacja_most.md).
+Skrypty `scripts/most_*.py` (ODM, QC, piksele, punkt odniesienia, analiza wariantów). Mapa wyników
+i rysunki do pracy: `python scripts/most_figures.py` (wymaga ortofotomapy GUGiK HR w
+`data/most/orto/`). Materiały do pracy: [docs/praca/wyniki_kluczowe.md](docs/praca/wyniki_kluczowe.md).
 
 ### Eksperyment walidacyjny „piłka na dachu”
 
@@ -478,6 +502,8 @@ geodetect/
   zcal.py       kalibracja Z: agl_assumption / ground_frame / dem_alignment / start_point
   align.py      georef similarity_nmpt: wyrównanie 7p rekonstrukcji ODM do NMPT (kamery, DSM)
   qc.py         kontrola jakości rekonstrukcji (skala pionowa, ogniskowa, NMPT przed/po, pochylenie, baza)
+  stable.py     powierzchnie stabilne do QC: BDOT10k (budynki, drogi, wody) z GPKG, grunt z klasyfikacji ODM
+  mapfig.py     statyczne rysunki map (podziałka, strzałka północy, raster -> EPSG:2180)
   lean.py       przesunięcie dachu na ortofotomapie zależne od wysokości (walidacja GT_transfer)
   size.py       rozmiar fizyczny obiektu z bboxa (kąt padania), flaga size_out_of_range
   detect.py     Detector (YOLO: klasy po nazwie, progi, kafle), list_models / model_info
@@ -509,9 +535,14 @@ legacy/         zamrożony prototyp z raportu 1 (do porównań)
 scripts/        run_experiment.py — eksperymenty z experiments/*.yaml;
                 compare_legacy.py — prototyp vs pakiet;
                 pointcloud_to_dem.py — wstępny DTM/DSM z chmury punktów ODM;
-                check_surface_coverage.py — pokrycie arkuszy NMT/NMPT
-experiments/    zcal.yaml, surface.yaml, point.yaml, detect.yaml (docs/experiments.md)
-docs/           experiments.md — format eksperymentów i opis metryk
+                check_surface_coverage.py — pokrycie arkuszy NMT/NMPT;
+                pilka_*.py, most_*.py — przygotowanie i analiza lotów walidacyjnych;
+                most_figures.py — mapa wyników mostu i rysunki do pracy;
+                gui_screenshots.py — zrzuty GUI do dokumentacji
+experiments/    zcal.yaml, surface.yaml, point.yaml, detect.yaml, pilka*.yaml, most.yaml (docs/experiments.md)
+docs/           experiments.md — format eksperymentów i opis metryk; instrukcja_uzytkownika.md;
+                eksperyment_pilka.md, weryfikacja_most.md — loty walidacyjne; gui/ — zrzuty GUI;
+                praca/ — materiały do pracy (wyniki_kluczowe.md, rysunki/)
 models/         wagi modeli (w repo LudzieiNamioty.pt i MODEL5.pt)
 tests/          testy jednostkowe
 ODM.md          instrukcja OpenDroneMap

@@ -281,6 +281,21 @@ class QcConfig:
     sample_step_m: float = 1.0
     rotation_warn_deg: float = 2.0      # sqrt(2) * sigma_GPS / rozpietosc kamer
     rotation_bad_deg: float = 5.0
+    # ksztalt (surface) tylko na powierzchniach stabilnych (geodetect/stable.py): NMPT jest z innej
+    # pory roku niz lot, a nad woda lidar nie ma odbic
+    stable_only: bool = True
+    stable_min_points: int = 200        # mniej -> "brak danych" (nie ZLY)
+    bdot10k_dir: Optional[Path] = Path("data/bdot10k")     # paczki GPKG powiatow (budynki EGiB, drogi, wody)
+    bdot10k_download: bool = True       # brak paczki dla obszaru -> pobierz (GUGiK, bez autoryzacji)
+    bdot10k_index_url: str = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/BDOT/WMS/PobieranieBDOT10k"
+    stable_mask_res_m: float = 0.5
+    stable_edge_m: float = 1.0          # odsuniecie od krawedzi budynkow / jezdni (DSM wygladzony do 1 m)
+    road_half_width_m: float = 2.5      # gdy BDOT10k nie podaje szerokosci nawierzchni
+    water_buffer_m: float = 3.0         # bufor wokol wod (brzeg, odbicia)
+    water_flat_range_m: float = 0.03    # bez warstwy wod: woda = NMT o zakresie wysokosci < tyle (okno 5 m)
+    building_min_height_m: float = 2.0  # budynek musi byc w NMPT (NMPT - NMT > tyle)
+    open_max_m: float = 0.5             # droga bez koron drzew w NMPT: |NMPT - NMT| <= tyle
+    ground_max_m: float = 0.2           # grunt ODM: DSM - DTM ODM <= tyle
 
 
 # auto: deformacja w QC -> 7p; inaczej porownanie rozrzutu obiektow w obu wariantach (qc.compare_georef)
@@ -519,12 +534,13 @@ class PipelineConfig:
         self.detect.manual_csv = res(self.detect.manual_csv)
         self.detect.detections_csv = res(self.detect.detections_csv)
         self.detect.visual_prompt_image = res(self.detect.visual_prompt_image)
+        self.qc.bdot10k_dir = res(self.qc.bdot10k_dir)
 
 
 # Pola typu Path (takze Optional[Path]) — konwertowane ze stringow przy wczytywaniu.
 _PATH_FIELDS = {"photos_dir", "odm_dir", "model_path", "output_dir", "raster_path", "cache_path",
                 "odm_dtm", "odm_dsm", "nmt_dir", "nmpt_dir", "sam_model", "mask_cache_dir", "labels_dir",
-                "manual_csv", "detections_csv", "visual_prompt_image"}
+                "manual_csv", "detections_csv", "visual_prompt_image", "bdot10k_dir"}
 _NESTED = {"tiling": TilingConfig, "dem": DemConfig, "detect": DetectConfig, "raycast": RaycastConfig,
            "filters": FilterConfig, "aggregate": AggregateConfig, "z_anchor": ZAnchorConfig,
            "surface": SurfaceConfig, "point": PointConfig, "eval": EvalConfig,

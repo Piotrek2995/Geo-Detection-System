@@ -29,7 +29,8 @@ zarejestrowano 47/47 zdjęć.
 |---|---|---|
 | skala pionowa k (h_ODM vs barometr) | 0,912 | **0,935** |
 | pochylenie modelu względem NMPT | 9,8° | **8,6°** |
-| NMAD DSM ODM − NMPT przed / po 7p [m] | 6,08 / 3,87 | **5,37** / 3,98 |
+| NMAD DSM ODM − NMPT, wszystkie punkty, przed / po 7p [m] | 6,08 / 3,87 | 5,37 / 3,98 |
+| NMAD na powierzchniach stabilnych, przed / po 7p [m] | 0,75 / 0,72 | 0,89 / **0,60** |
 | punkty do wyrównania 7p (inliers) | 17 108 | **24 443** |
 
 Wybrano kalibrację ustaloną: model jest mniej pochylony i mniej spłaszczony w pionie, a zgodność
@@ -180,11 +181,17 @@ Tak.
   (ortofotomapa i przesunięcie pomostu); punktu nie mierzono GNSS RTK.
 - Korekta przesunięcia pomostu z budynków nie została potwierdzona na samym pomoście, więc
   podano obie wersje GT.
-- QC oznacza rekonstrukcję jako „zła”: NMAD DSM ODM − NMPT po 7p wynosi 3,98 m, pochylenie
-  resztkowe 8,3°. Dominuje w tym roślinność: NMPT z kwietnia, lot w listopadzie bez liści,
-  zalesiona dolina. Dochodzi lustro wody, którego nie odtwarza ani DSM, ani NMPT. Mimo tej
-  oceny wynik bezwzględny jest dobry, czyli dla takich scen kryterium powierzchniowe QC jest
-  zbyt pesymistyczne.
+- Na wszystkich punktach NMAD DSM ODM − NMPT po 7p wynosi 3,98 m. Dominuje w tym roślinność
+  (NMPT z kwietnia, lot w listopadzie bez liści, zalesiona dolina) i lustro wody, którego nie
+  odtwarza ani DSM, ani NMPT. Dlatego kształt ocenia się teraz tylko na powierzchniach
+  stabilnych: drogach BDOT10k, budynkach EGiB i gruncie z klasyfikacji ODM, bez wód
+  (`geodetect/stable.py`). Wtedy NMAD wynosi 0,60 m po 7p, a ocena kształtu zmienia się
+  z „zły” na „OK”.
+- Pochylenie modelu (8,6°), od którego zależy reguła trybu auto, nadal liczone jest na
+  wszystkich punktach. Na samych powierzchniach stabilnych wynosi ok. 1,9°, więc część
+  pochylenia może wynikać z roślinności i wody. Tryb auto i tak wybrałby 7p, bo kryterium
+  rozrzutu daje 0,34 m wobec 3,89 m.
 
 Pliki wynikowe (lokalne, poza repozytorium): `output/most/{qc,reference,labels,analysis}/`.
-Rysunki referencyjne: `docs/weryfikacja_most/`.
+Rysunki referencyjne: `docs/weryfikacja_most/`; rysunki do pracy: `docs/praca/rysunki/`
+(`scripts/most_figures.py`).

@@ -17,6 +17,9 @@ Kontrole (progi w cfg.qc):
                     surface = NMAD reszt po usunieciu plaszczyzny (zgodnosc ksztaltu: deformacje,
                     obrot, przesuniecie poziome). Pochylenie ~2-3 deg typowe przy gps_only (tez
                     w dobrym locie) — OSTRZEZENIE, nie ZLY; 7p je usuwa.
+                    qc.stable_only: ksztalt oceniany tylko na powierzchniach stabilnych (budynki
+                    i drogi BDOT10k vs NMPT, grunt z klasyfikacji ODM vs NMT, bez wody;
+                    geodetect/stable.py); za malo punktow -> "brak danych", nie ZLY.
   baseline        — rozpietosc pozioma kamer vs szum GPS: oczekiwany blad orientacji modelu
                     ~ sqrt(2) * sigma_GPS / rozpietosc [rad] (lot "pilka": 11 m, ~20 deg).
 
@@ -214,21 +217,47 @@ def surface_stats(xy, residuals) -> dict:
             "nmad_plane": nmad(e)}
 
 
+def _counts_text(st: dict) -> str:
+    c = st.get("counts") or {}
+    return ", ".join(f"{k} {v}" for k, v in c.items() if v)
+
+
 def check_surface_modes(before: Optional[dict], after: dict, cfg, ref_name: str = "NMPT",
-                        mode: str = "") -> list[QcCheck]:
+                        mode: str = "", stable_before: Optional[dict] = None,
+                        stable_after: Optional[dict] = None) -> list[QcCheck]:
     """Kontrole surface (ksztalt, NMAD po usunieciu plaszczyzny) i tilt dla trybu aktywnego;
-    wartosci "przed" (gps_only) w opisie i szczegolach."""
+    wartosci "przed" (gps_only) w opisie i szczegolach.
+
+    stable_after (qc.stable_only): statystyki tylko na powierzchniach stabilnych (geodetect/stable.py);
+    ksztalt oceniany na nich, a przy mniej niz qc.stable_min_points punktach — "brak danych"
+    (roslinnosc i woda zmieniaja sie sezonowo, wiec same nie swiadcza o deformacji)."""
     if after.get("n", 0) < 20:
         return [QcCheck("surface", NA, None, f"zgodność DSM ODM z {ref_name}: za mało punktów")]
     b = before if before and before.get("n", 0) >= 20 else None
-    fmt = lambda k, u: (f"{b[k]:.2f}{u} → " if b else "")  # noqa: E731
+    fmt = lambda k, u, d=b: (f"{d[k]:.2f}{u} → " if d else "")  # noqa: E731
     lab = f" [{mode}]" if mode else ""
-    surf = QcCheck("surface", _grade(after["nmad_plane"], cfg.surface_nmad_warn_m, cfg.surface_nmad_bad_m),
-                   after["nmad_plane"],
-                   f"DSM ODM − {ref_name}{lab}: NMAD bez pochylenia {fmt('nmad_plane', '')}{after['nmad_plane']:.2f} m, "
-                   f"surowe {fmt('nmad_raw', '')}{after['nmad_raw']:.2f} m (przed → po; n {after['n']}, "
-                   f"≤ {cfg.core_radius_m:.0f} m od kamer)",
-                   {"before": b, "after": after, "ref": ref_name, "mode": mode})
+    det = {"before": b, "after": after, "ref": ref_name, "mode": mode}
+    all_txt = (f"NMAD bez pochylenia {fmt('nmad_plane', '')}{after['nmad_plane']:.2f} m, "
+               f"surowe {fmt('nmad_raw', '')}{after['nmad_raw']:.2f} m (przed → po; n {after['n']}, "
+               f"≤ {cfg.core_radius_m:.0f} m od kamer)")
+    if stable_after is None:
+        surf = QcCheck("surface", _grade(after["nmad_plane"], cfg.surface_nmad_warn_m, cfg.surface_nmad_bad_m),
+                       after["nmad_plane"], f"DSM ODM − {ref_name}{lab}: {all_txt}", det)
+    else:
+        sa = stable_after
+        sb = stable_before if stable_before and stable_before.get("n", 0) >= cfg.stable_min_points else None
+        det.update({"stable_before": stable_before, "stable_after": sa})
+        if sa.get("n", 0) < cfg.stable_min_points or "nmad_plane" not in sa:
+            surf = QcCheck("surface", NA, None,
+                           f"DSM ODM − {ref_name}{lab}: za mało punktów na powierzchniach stabilnych "
+                           f"({sa.get('n', 0)} < {cfg.stable_min_points}; {_counts_text(sa) or 'brak'}), "
+                           f"kształtu nie oceniono; wszystkie punkty: {all_txt}", det)
+        else:
+            surf = QcCheck("surface", _grade(sa["nmad_plane"], cfg.surface_nmad_warn_m, cfg.surface_nmad_bad_m),
+                           sa["nmad_plane"],
+                           f"DSM ODM − {ref_name}{lab}, powierzchnie stabilne: NMAD bez pochylenia "
+                           f"{fmt('nmad_plane', '', sb)}{sa['nmad_plane']:.2f} m (n {sa['n']}: {_counts_text(sa)}; "
+                           f"{sa.get('source', '')}); wszystkie punkty: {all_txt}", det)
     tilt = QcCheck("tilt", _tilt_status(after["tilt_deg"], cfg), after["tilt_deg"],
                    f"pochylenie modelu względem {ref_name}{lab}: {fmt('tilt_deg', '°')}{after['tilt_deg']:.2f}° "
                    f"(azymut spadku {after['tilt_azimuth_deg']:.0f}°)",
@@ -372,9 +401,51 @@ def _surface_checks(config, frame, cams_xy, active, mode) -> list[QcCheck]:
     def resid(Q):
         return Q[:, :2], Q[:, 2] - sample_grid(grid, Q[:, 0], Q[:, 1], "bilinear")
     before = np.column_stack([P[:, :2], frame.npm_height(P[:, 2], P[:, 0], P[:, 1])])
+    after = np.asarray(active(P), float) if active is not None else before
     sb = surface_stats(*resid(before))
-    sa = surface_stats(*resid(np.asarray(active(P), float))) if active is not None else sb
-    return check_surface_modes(sb, sa, config.qc, label, mode)
+    sa = surface_stats(*resid(after)) if active is not None else sb
+    if not config.qc.stable_only:
+        return check_surface_modes(sb, sa, config.qc, label, mode)
+    stb, sta = _stable_surface_stats(config, P, before, after, grid if label == "NMPT" else None)
+    return check_surface_modes(sb, sa, config.qc, label, mode, stb, sta)
+
+
+def _stable_surface_stats(config, P, before, after, nmpt_grid) -> tuple[dict, dict]:
+    """Statystyki reszt na powierzchniach stabilnych (geodetect/stable.py) przed i po: budynki
+    i drogi vs NMPT, grunt z klasyfikacji ODM vs NMT, woda pominieta."""
+    from .stable import build_masks, classify, sample_raster_2180
+    from .surface import _bounds_in, _read_crs, load_mosaic, raster_files, sample_grid
+    q = config.qc
+    xy = np.vstack([before[:, :2], after[:, :2]])
+    bounds = (float(xy[:, 0].min() - 5), float(xy[:, 1].min() - 5),
+              float(xy[:, 0].max() + 5), float(xy[:, 1].max() + 5))
+    nmt_grid = None
+    try:
+        files = raster_files(config.surface.nmt_dir)
+        nmt_grid = load_mosaic(files, config.surface.default_crs,
+                               _bounds_in(_read_crs(files[0], config.surface.default_crs), bounds))
+    except (FileNotFoundError, ValueError) as exc:
+        log.info("QC: powierzchnie stabilne bez NMT (%s)", exc)
+    masks = build_masks(q, bounds, nmt_grid)
+    dtm = Path(config.odm_dir) / "odm_dem" / "dtm.tif"
+    # klasyfikacja ODM (grunt: DSM ~ DTM) to wlasnosc punktu, niezalezna od georeferencji
+    dd = (sample_raster_2180(config.odm_dsm_path, P[:, 0], P[:, 1]) - sample_raster_2180(dtm, P[:, 0], P[:, 1])
+          if dtm.exists() else None)
+
+    def stats(Q):
+        x, y = Q[:, 0], Q[:, 1]
+        nmpt = sample_grid(nmpt_grid, x, y, "bilinear") if nmpt_grid is not None else None
+        nmt = sample_grid(nmt_grid, x, y, "bilinear") if nmt_grid is not None else None
+        sp = classify(x, y, dd, nmpt, nmt, masks, q)
+        if len(sp.idx) == 0:
+            return {"n": 0, "counts": sp.counts, "source": sp.source}
+        nan = np.full(len(sp.idx), np.nan)
+        ref = np.where(sp.ref_nmt, nmt[sp.idx] if nmt is not None else nan,
+                       nmpt[sp.idx] if nmpt is not None else nan)
+        st = surface_stats(Q[sp.idx, :2], Q[sp.idx, 2] - ref)
+        st.update({"counts": sp.counts, "source": sp.source})
+        return st
+    return stats(before), stats(after)
 
 
 # ───────────── opisy dla uzytkownika spoza projektu (GUI, raport) ─────────────
@@ -397,6 +468,9 @@ ACTIONS = {
 def explain(c: QcCheck) -> str:
     """Jedno zdanie prostym jezykiem: co wyszlo i co zrobic."""
     d, v, st = c.details or {}, c.value, c.status
+    if c.name == "surface" and st == NA and d.get("stable_after") is not None:
+        return ("Za mało powierzchni stabilnych (budynki, drogi, odsłonięty grunt), żeby porównać kształt "
+                "z NMPT. Roślinność i woda zmieniają się sezonowo, więc nie wchodzą do oceny.")
     if st == NA or v is None:
         return "Brak danych do tej kontroli."
     aligned = str(d.get("mode", "")).startswith("similarity")
@@ -414,7 +488,8 @@ def explain(c: QcCheck) -> str:
         return f"Ogniskowa różni się o {v:+.0f}% od kalibracji referencyjnej, model może być zdeformowany."
     if c.name == "surface":
         if st == OK:
-            return f"Kształt modelu zgadza się z NMPT GUGiK (typowa różnica {v:.2f} m)."
+            where = " na budynkach, drogach i gruncie" if d.get("stable_after") else ""
+            return f"Kształt modelu zgadza się z NMPT GUGiK{where} (typowa różnica {v:.2f} m)."
         return (f"Kształt modelu odbiega od NMPT GUGiK (typowa różnica {v:.2f} m): model jest zdeformowany "
                 "albo teren się zmienił.")
     if c.name == "tilt":
